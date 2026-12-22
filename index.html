@@ -86,6 +86,11 @@ section{display:none;padding-top:18px}section.on{display:block}
 .foc{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
 .foc b{font:700 40px/1 var(--disp);flex:1}
 details.box .in{padding-top:6px}
+#now{margin-top:8px}
+#now .it{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:pan-y;transition:transform .16s ease,background .16s;border-radius:14px}
+#now .it.lift{position:relative;z-index:3;background:#2a1a0a;box-shadow:0 0 0 1px var(--o),0 14px 30px rgba(0,0,0,.6);transition:background .16s;border-color:transparent;margin:0 -10px;padding-left:10px;padding-right:10px;cursor:grabbing}
+#now.still .it{transition:none}
+#now .it.new{animation:nw 1.4s ease-out}@keyframes nw{0%{background:rgba(255,122,0,.4)}}
 </style>
 
 <section id="v-jour"><div class="wrap">
@@ -100,8 +105,7 @@ details.box .in{padding-top:6px}
  <button id="chest" type="button" hidden></button>
 
  <div class="box">
-  <h2>À faire aujourd'hui</h2>
-  <div id="now"></div>
+  <div class="hd"><h2>À faire aujourd'hui</h2><span class="mute" id="nCount"></span></div>
   <form id="tForm">
    <div class="row"><input id="tIn" placeholder="Ajouter une tâche" autocomplete="off" required aria-label="Nouvelle tâche"><button type="submit">Ajouter</button></div>
    <div id="lvB" hidden><p class="mute" id="lvT" style="margin-top:10px" aria-live="polite"></p>
@@ -111,6 +115,8 @@ details.box .in{padding-top:6px}
     <label><input type="radio" name="d" value="50"><span>Dur +50</span></label>
    </div></div>
   </form>
+  <p class="mute" id="nHint" style="margin-top:10px">Reste appuyé sur une tâche pour la monter ou la descendre.</p>
+  <div id="now"></div>
  </div>
 
  <div class="box">
@@ -123,6 +129,7 @@ details.box .in{padding-top:6px}
  <details class="box" id="laterBox"><summary>Pour plus tard <span id="lCount"></span></summary><div class="in">
   <p class="mute">Note tes idées ici. Quand tu es prêt, passe-les à aujourd'hui.</p>
   <div id="later"></div>
+  <button class="g" type="button" id="allNow" style="width:100%;margin-top:12px" hidden>Tout mettre dans aujourd'hui</button>
   <form class="row" id="lForm"><input id="lIn" placeholder="Ajouter une idée" autocomplete="off" required aria-label="Nouvelle idée"><button type="submit">Ajouter</button></form>
  </div></details>
 
@@ -206,7 +213,7 @@ form.box label{font-size:14px;color:var(--mute);display:grid;gap:5px}
  <div class="box"><div class="hd"><h2>Mes 7 derniers jours</h2><span class="mute" id="wk"></span></div><div class="ch" id="chart"></div></div>
  <div class="box"><h2>Badges</h2><div class="bd" id="badges"></div></div>
  <div class="box"><h2>Réglages</h2>
-  <p class="mute">Tout reste sur ton téléphone. Personne d'autre ne voit ce que tu écris.</p>
+  <p class="mute"><span id="ver"></span> Tout reste sur ton téléphone. Personne d'autre ne voit ce que tu écris.</p>
   <div class="set">
    <button class="g" type="button" id="snd"></button>
    <button class="g" type="button" id="how">Comment ça marche</button>
@@ -255,6 +262,7 @@ form.box label{font-size:14px;color:var(--mute);display:grid;gap:5px}
  <div class="two" style="grid-template-columns:1fr 1fr"><label>Difficulté<select id="eD"><option value="10">Facile +10</option><option value="25">Moyen +25</option><option value="50">Dur +50</option><option value="100">Énorme +100</option></select></label><label>Pour quand ?<input id="eU" type="date"></label></div>
  <label>Notes<textarea id="eN" rows="3"></textarea></label>
  <button type="submit">Enregistrer</button>
+ <button type="button" class="g" id="eT1">Mettre en premier</button>
  <div class="acts"><button type="button" class="g" id="eM" style="flex:1"></button><button type="button" class="g" id="eX" style="color:var(--red)">Supprimer</button></div>
 </form></div>
 <div class="modal" id="mUp" role="dialog" aria-modal="true" aria-labelledby="luT"><div class="sheet" id="lu"><h1 id="luT"></h1><svg id="luA" viewBox="0 0 200 290" aria-hidden="true"></svg><p id="luN"></p><button type="button" data-close>Continuer</button></div></div>
@@ -276,6 +284,7 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const lvl=xp=>Math.floor(Math.sqrt(xp/50))+1,need=l=>50*(l-1)*(l-1);
 
 /* ---------- données (uniquement sur cet appareil) ---------- */
+const VER='5';
 const KEY='exec-app2',SETS=['tasks','quests','goals','paliers','wishes'];
 const DEF=()=>({v:2,seen:false,xp:0,coins:0,streak:0,best:0,last:'',done:0,bosses:0,bought:0,badges:[],daily:{},perfect:{},log:{},chests:0,focus:null,aura:'rose',gymPts:0,gymSessions:0,gymLast:'',gymWeek:{}});
 const S={tasks:{},quests:{},goals:{},paliers:{},wishes:{},meta:DEF()};
@@ -288,7 +297,7 @@ function load(d){
   for(const k in S.goals)if(/^g\d$/.test(k)&&!S.goals[k].progress)delete S.goals[k];
   for(const k in S.paliers)if(/^p\d$/.test(k)&&!S.paliers[k].done)delete S.paliers[k];
   for(const [k,r] of Object.entries(d.rewards||{}))if(!/^r\d$/.test(k)&&r&&r.title)S.wishes[k]={id:k,title:r.title,cat:'experience',coins:+r.cost||30,prio:45};
-  for(const t of Object.values(S.tasks)){if(t.col==='next')t.col='later';t.xp=t.xp||25}
+  for(const t of Object.values(S.tasks)){if(t.col==='next')t.col='now';t.xp=t.xp||25}
   m.v=2;m.seen=false;
  }
 }
@@ -378,11 +387,16 @@ $('undo').addEventListener('click',()=>{if(!undoS)return;clearTimeout(upT);load(
 const CAT={actif:['Achat qui rapporte',.6,85],valeur:['Garde sa valeur',1,60],passif:['Perd sa valeur',1.6,35],experience:['Moment à vivre',1.2,45]};
 const cost=w=>w.coins||30;
 const by=(k,f)=>Object.values(S[k]).sort(f||((a,b)=>(a.created||a.order||0)-(b.created||b.order||0)));
+const key=t=>t.pos??t.created??t.order??0;
+const nowList=()=>by('tasks',(a,b)=>key(a)-key(b)).filter(x=>x.col==='now');
+const topPos=()=>Math.min(0,...nowList().map(key))-1;
+const setOrder=ids=>ids.forEach((id,i)=>{if(S.tasks[id])S.tasks[id].pos=i});
+let fresh='';
 const FOC={25:25,50:55,90:110};
 const mmss=ms=>{const t=Math.max(0,Math.ceil(ms/1000));return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')};
 function taskRow(t,later){
  const i=esc(t.id),due=t.due||t.deadline,late=due&&due<today();
- return `<div class="it">${later?'':`<button class="chk" data-a="done" data-id="${i}" aria-label="C'est fait : ${esc(t.title)}"></button>`}<button class="q" data-a="edit" data-id="${i}">${esc(t.title)}${due?`<small class="${late?'late':''}">${late?'En retard, prévu le ':'Pour le '}${esc(fr(due))}</small>`:''}</button>${later?`<button class="g" data-a="today" data-id="${i}">Aujourd'hui</button>`:`<span class="pts">+${esc(t.xp||25)}</span>`}</div>`;
+ return `<div class="it${i===fresh?' new':''}" data-t="${i}">${later?'':`<button class="chk" data-a="done" data-id="${i}" aria-label="C'est fait : ${esc(t.title)}"></button>`}<button class="q" data-a="edit" data-id="${i}">${esc(t.title)}${due?`<small class="${late?'late':''}">${late?'En retard, prévu le ':'Pour le '}${esc(fr(due))}</small>`:''}</button>${later?`<button class="g" data-a="today" data-id="${i}">Aujourd'hui</button>`:`<span class="pts">+${esc(t.xp||25)}</span>`}</div>`;
 }
 function renderFoc(){
  const f=S.meta.focus,n=Date.now();
@@ -399,8 +413,9 @@ function render(){
  const dd=m.daily[t]||[],hs=by('quests'),hd=hs.filter(h=>dd.includes(h.id)).length;
  $('sDone').textContent=ts.filter(x=>x.col==='done'&&x.doneAt&&ymd(new Date(x.doneAt))===t).length+hd;$('sXp').textContent=num(m.log[t]||0);
  $('chest').hidden=!m.chests;$('chest').textContent=m.chests>1?`Ouvrir un coffre surprise (${m.chests})`:'Ouvrir mon coffre surprise';
- const now=ts.filter(x=>x.col==='now'),la=ts.filter(x=>x.col!=='now'&&x.col!=='done');
+ const now=nowList(),la=ts.filter(x=>x.col!=='now'&&x.col!=='done');
  $('now').innerHTML=now.map(x=>taskRow(x)).join('')||'<p class="empty">Rien pour l\'instant. Quelle est la chose la plus importante à faire aujourd\'hui ?</p>';
+ $('nCount').textContent=now.length?pl(now.length,'tâche'):'';$('nHint').hidden=now.length<2;$('allNow').hidden=!la.length;fresh='';
  $('later').innerHTML=la.map(x=>taskRow(x,1)).join('');$('lCount').textContent=la.length?'('+la.length+')':'';
  $('habits').innerHTML=hs.map(h=>{const on=dd.includes(h.id),i=esc(h.id);return `<div class="it${on?' done':''}"><button class="chk${on?' on':''}" data-a="habit" data-id="${i}" aria-pressed="${on}" aria-label="${esc(h.title)}"></button><span class="q">${esc(h.title)}</span><span class="pts">+10</span><button class="x" data-a="del" data-k="quests" data-id="${i}" aria-label="Supprimer ${esc(h.title)}">×</button></div>`}).join('');
  $('hCount').textContent=hs.length?hd+' sur '+hs.length:'';
@@ -453,8 +468,8 @@ document.querySelectorAll('[name=d]').forEach(x=>x.addEventListener('change',()=
 /* ---------- actions ---------- */
 const val=i=>{const v=$(i).value.trim();$(i).value='';return v};
 const on=(i,f)=>$(i).addEventListener('submit',e=>{e.preventDefault();f()});
-const add=(k,o)=>{const id=uid();S[k][id]={id,created:Date.now(),...o};save()};
-on('tForm',()=>{const v=val('tIn');if(!v)return;const i=[...document.querySelectorAll('[name=d]')].findIndex(x=>x.checked),k=mine?i:guess(v);if(mine)learn(v,k);mine=false;$('lvB').hidden=true;add('tasks',{title:v,col:'now',xp:LV[k]})});
+const add=(k,o)=>{const id=uid();fresh=id;S[k][id]={id,created:Date.now(),...o};save()};
+on('tForm',()=>{const v=val('tIn');if(!v)return;const i=[...document.querySelectorAll('[name=d]')].findIndex(x=>x.checked),k=mine?i:guess(v);if(mine)learn(v,k);mine=false;$('lvB').hidden=true;add('tasks',{title:v,col:'now',xp:LV[k],pos:topPos()})});
 on('lForm',()=>{const v=val('lIn');if(v)add('tasks',{title:v,col:'later',xp:LV[guess(v)]})});
 on('hForm',()=>{const v=val('hIn');if(v)add('quests',{title:v})});
 on('gForm',()=>{const n=Math.round(+$('gN').value);if(!(n>0))return;const v=val('gT');$('gN').value='';if(v)add('goals',{title:v,target:n,progress:0})});
@@ -462,7 +477,7 @@ on('pForm',()=>{const v=val('pIn');if(v)add('paliers',{title:v,done:false})});
 on('wForm',()=>{const p=+$('wP').value,c=$('wC').value;if(!(p>0))return;const v=val('wT');$('wP').value='';if(v)add('wishes',{title:v,userPrice:p,lo:p,hi:p,cat:c,coins:Math.max(30,Math.round(12*Math.sqrt(p)*CAT[c][1]/10)*10)})});
 const ACT={
  done(id,z){const t=S.tasks[id];if(!t)return;t.col='done';t.doneAt=Date.now();S.meta.done++;S.meta.chests=(S.meta.chests||0)+1;const x=+t.xp||25;gain(x,Math.max(1,Math.round(x/2.5)),'Bravo !',z)},
- today(id){S.tasks[id].col='now';save();toast('Ajouté à aujourd\'hui.')},
+ today(id){const p=topPos();Object.assign(S.tasks[id],{col:'now',pos:p});fresh=id;save();toast('Ajouté à aujourd\'hui.')},
  edit(id){openEdit(id)},
  habit(id){const m=S.meta,t=today(),l=m.daily[t]||[];if(l.includes(id)){m.daily[t]=l.filter(x=>x!==id);gain(-10,-5,'');return}
   m.daily[t]=[...l,id];if(!m.perfect[t]&&Object.keys(S.quests).every(x=>m.daily[t].includes(x))){m.perfect[t]=true;m.chests=(m.chests||0)+1;gain(30,15,'Toutes tes habitudes sont faites !')}else gain(10,5,'Habitude faite.')},
@@ -481,6 +496,37 @@ document.addEventListener('click',e=>{
  if(ACT[a])ACT[a](id,z);
 });
 $('chest').addEventListener('click',()=>{const m=S.meta;if(!m.chests)return;m.chests--;const r=Math.random(),c=r<.02?150:r<.3?20+Math.floor(Math.random()*21):5+Math.floor(Math.random()*11);gain(0,c,c===150?'Jackpot !':'Dans le coffre :',null,SFX.coin)});
+$('allNow').addEventListener('click',()=>{const z=dump(),n=nowList().map(x=>x.id),l=by('tasks').filter(x=>x.col!=='now'&&x.col!=='done');l.forEach(x=>x.col='now');setOrder([...n,...l.map(x=>x.id)]);save();toast(pl(l.length,'tâche')+(l.length>1?' ajoutées.':' ajoutée.'),z)});
+
+/* ---------- rester appuyé pour déplacer ---------- */
+const NOW=$('now');let D=null,holdT=0,eat=false;
+const scY=()=>window.scrollY;
+function hold(row,x,y){clearTimeout(holdT);D={row,x,y,on:false};holdT=setTimeout(()=>{
+ if(!D)return;const R=[...NOW.querySelectorAll('.it')];if(R.length<2){D=null;return}
+ const b=R.map(e=>{const q=e.getBoundingClientRect();return{e,top:q.top+scY(),h:q.height}}),i=R.indexOf(row);
+ Object.assign(D,{on:true,b,i,to:i,y0:D.y+scY()});row.classList.add('lift');navigator.vibrate?.(18);getSelection()?.removeAllRanges();drag(D.y);edge()},330)}
+function drag(y){D.y=y;const {b,i}=D,me_=b[i],dy=Math.max(b[0].top-me_.top-8,Math.min(b.at(-1).top+b.at(-1).h-me_.top-me_.h+8,y+scY()-D.y0));
+ const c=me_.top+me_.h/2+dy;let to=0;b.forEach((o,k)=>{if(k!==i&&c>o.top+o.h/2)to++});D.to=to;
+ me_.e.style.transform=`translateY(${dy}px) scale(1.02)`;
+ b.forEach((o,k)=>{if(k!==i)o.e.style.transform=k>i&&k<=to?`translateY(${-me_.h}px)`:k<i&&k>=to?`translateY(${me_.h}px)`:''})}
+function edge(){if(!D?.on)return;const t=90-D.y,b=D.y-(innerHeight-170),v=t>0?-Math.min(14,t/5):b>0?Math.min(14,b/5):0;if(v){const a=scY();scrollBy(0,v);if(scY()!==a)drag(D.y)}requestAnimationFrame(edge)}
+function moved(x,y){if(!D)return false;if(!D.on){if(Math.hypot(x-D.x,y-D.y)>9){clearTimeout(holdT);D=null}return false}drag(y);return true}
+function drop(ok){clearTimeout(holdT);const d=D;D=null;if(!d?.on)return;
+ eat=true;setTimeout(()=>eat=false,350);NOW.classList.add('still');
+ if(ok&&d.to!==d.i){const l=d.b.map(o=>o.e.dataset.t);l.splice(d.to,0,l.splice(d.i,1)[0]);setOrder(l);save()}
+ else d.b.forEach(o=>{o.e.style.transform='';o.e.classList.remove('lift')});
+ requestAnimationFrame(()=>NOW.classList.remove('still'))}
+let tch=0;const rowOf=e=>e.target.closest('.chk')?null:e.target.closest('.it');
+NOW.addEventListener('touchstart',e=>{tch=Date.now();if(e.touches.length>1){drop(false);return}const w=rowOf(e);if(w)hold(w,e.touches[0].clientX,e.touches[0].clientY)},{passive:true});
+NOW.addEventListener('touchmove',e=>{if(moved(e.touches[0].clientX,e.touches[0].clientY)&&e.cancelable)e.preventDefault()},{passive:false});
+NOW.addEventListener('touchend',e=>{tch=Date.now();if(D?.on&&e.cancelable)e.preventDefault();drop(true)});
+NOW.addEventListener('touchcancel',()=>drop(false));
+NOW.addEventListener('mousedown',e=>{if(e.button||Date.now()-tch<800)return;const w=rowOf(e);if(w)hold(w,e.clientX,e.clientY)});
+addEventListener('mousemove',e=>{if(D&&Date.now()-tch>800)moved(e.clientX,e.clientY)});
+addEventListener('mouseup',()=>{if(Date.now()-tch>800)drop(true)});
+NOW.addEventListener('contextmenu',e=>{if(D||Date.now()-tch<1500)e.preventDefault()});
+NOW.addEventListener('click',e=>{if(eat){eat=false;e.preventDefault();e.stopPropagation()}},true);
+NOW.addEventListener('keydown',e=>{const k={ArrowUp:-1,ArrowDown:1}[e.key],w=e.target.closest('.it');if(!k||!e.altKey||!w)return;e.preventDefault();const id=w.dataset.t,l=nowList().map(x=>x.id),i=l.indexOf(id),j=i+k;if(j<0||j>=l.length)return;l.splice(j,0,l.splice(i,1)[0]);setOrder(l);save();NOW.querySelector(`[data-t="${id}"] .q`)?.focus()});
 $('gym').addEventListener('click',()=>{const m=S.meta,t=today(),z=dump();if(m.gymLast===t)return;const b=body(gymPts());m.gymPts=gymPts();const w=monday(),c=m.gymWeek[w]||0;m.gymWeek[w]=c+1;m.gymLast=t;m.gymSessions++;if(c<4)m.gymPts++;gain(15,8,c<4?'Séance notée.':'Séance notée, mais repose-toi : 4 par semaine comptent.',z);if(body(m.gymPts)>b)up('Nouveau corps','Ton perso devient « '+BODY[body(m.gymPts)][0]+' ».')});
 
 /* ---------- fenêtres ---------- */
@@ -489,9 +535,10 @@ function open_(i){if(!document.querySelector('.modal.on'))back=document.activeEl
 function close_(){const o=document.querySelector('.modal.on');if(!o)return;o.classList.remove('on');if(!S.meta.seen){S.meta.seen=true;save()}if(back&&back.isConnected)back.focus({preventScroll:true})}
 addEventListener('keydown',e=>{if(e.key==='Escape')close_()});
 $('help').addEventListener('click',()=>open_('mHelp'));$('how').addEventListener('click',()=>open_('mHelp'));
-function openEdit(id){const t=S.tasks[id];if(!t)return;eid=id;$('eT').value=t.title;$('eD').value=String([10,25,50,100].reduce((a,b)=>Math.abs(b-t.xp)<Math.abs(a-t.xp)?b:a,25));$('eU').value=t.due||t.deadline||'';$('eN').value=[t.desc,...(t.subs||[]).map(x=>'- '+x.t)].filter(Boolean).join('\n');$('eM').textContent=t.col==='now'?'Mettre à plus tard':'Passer à aujourd\'hui';open_('mEdit')}
+function openEdit(id){const t=S.tasks[id];if(!t)return;eid=id;$('eT').value=t.title;$('eD').value=String([10,25,50,100].reduce((a,b)=>Math.abs(b-t.xp)<Math.abs(a-t.xp)?b:a,25));$('eU').value=t.due||t.deadline||'';$('eN').value=[t.desc,...(t.subs||[]).map(x=>'- '+x.t)].filter(Boolean).join('\n');$('eM').textContent=t.col==='now'?'Mettre à plus tard':'Passer à aujourd\'hui';$('eT1').hidden=t.col!=='now'||nowList()[0]===t;open_('mEdit')}
 on('eForm',()=>{const t=S.tasks[eid],v=$('eT').value.trim();if(!t||!v)return;const nx=+$('eD').value;if(nx!==t.xp&&LV.includes(nx))learn(v,LV.indexOf(nx));Object.assign(t,{title:v,xp:nx,due:$('eU').value,deadline:'',desc:$('eN').value.trim(),subs:[]});save();close_()});
-$('eM').addEventListener('click',()=>{const t=S.tasks[eid];if(!t)return;t.col=t.col==='now'?'later':'now';if(t.col==='later')$('laterBox').open=true;save();close_()});
+$('eM').addEventListener('click',()=>{const t=S.tasks[eid];if(!t)return;if(t.col!=='now')t.pos=topPos();t.col=t.col==='now'?'later':'now';if(t.col==='later')$('laterBox').open=true;save();close_()});
+$('eT1').addEventListener('click',()=>{const t=S.tasks[eid];if(!t)return;t.pos=topPos();fresh=eid;save();close_()});
 $('eX').addEventListener('click',()=>{const z=dump();delete S.tasks[eid];save();close_();toast('Supprimé.',z)});
 
 /* ---------- réglages ---------- */
@@ -516,6 +563,13 @@ function route(){let v=location.hash.slice(1);v=OLD[v]||v;if(!['jour','objectifs
 try{const d=JSON.parse(localStorage.getItem(KEY)||'null');if(d)load(d)}catch(e){}
 addEventListener('hashchange',route);route();save();
 store('readonly',o=>o.get('me')).then(a=>{if(a)usePack(a)}).catch(()=>{});
+$('ver').textContent='Version '+VER+'.';
+let chk=0;
+async function fresher(){if(document.hidden||Date.now()-chk<6e4)return;chk=Date.now();
+ try{const x=await fetch('index.html',{cache:'no-cache'});if(!x.ok)return;const v=(await x.text()).match(/const VER='(\w+)'/)?.[1];
+  if(!v||v===VER||sessionStorage.getItem('maj')===v||D||document.querySelector('.modal.on')||[...document.querySelectorAll('input:not([type=radio]):not([type=file])')].some(i=>i.value))return;
+  sessionStorage.setItem('maj',v);location.reload()}catch(e){}}
+document.addEventListener('visibilitychange',fresher);setTimeout(fresher,3000);
 let cur=today();
 setInterval(()=>{const f=S.meta.focus,el=$('fT');if(f){if(Date.now()>=f.end){if(el){renderFoc();beep(SFX.big);toast('Minuteur terminé, prends tes XP.')}}else if(el)el.textContent=mmss(f.end-Date.now())}if(today()!==cur){cur=today();render()}},1000);
 if(!S.meta.seen)open_('mHelp');
