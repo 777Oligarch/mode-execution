@@ -104,11 +104,12 @@ details.box .in{padding-top:6px}
   <div id="now"></div>
   <form id="tForm">
    <div class="row"><input id="tIn" placeholder="Ajouter une tâche" autocomplete="off" required aria-label="Nouvelle tâche"><button type="submit">Ajouter</button></div>
+   <div id="lvB" hidden><p class="mute" id="lvT" style="margin-top:10px" aria-live="polite"></p>
    <div class="lv" role="radiogroup" aria-label="Difficulté">
     <label><input type="radio" name="d" value="10"><span>Facile +10</span></label>
     <label><input type="radio" name="d" value="25" checked><span>Moyen +25</span></label>
     <label><input type="radio" name="d" value="50"><span>Dur +50</span></label>
-   </div>
+   </div></div>
   </form>
  </div>
 
@@ -236,7 +237,7 @@ form.box label{font-size:14px;color:var(--mute);display:grid;gap:5px}
  <h1 id="mh" style="font-size:26px">Comment ça marche</h1>
  <div class="step"><i>1</i><div><h3>Écris ce que tu as à faire</h3><p class="mute">Une tâche, ou une habitude de tous les jours.</p></div></div>
  <div class="step"><i>2</i><div><h3>Coche quand c'est fait</h3><p class="mute">Tu gagnes de l'XP et des pièces.</p></div></div>
- <div class="step"><i>3</i><div><h3>L'XP te fait monter de niveau</h3><p class="mute">Plus la tâche est dure, plus tu en gagnes.</p></div></div>
+ <div class="step"><i>3</i><div><h3>L'XP te fait monter de niveau</h3><p class="mute">L'app propose la difficulté de chaque tâche, tu peux la changer.</p></div></div>
  <div class="step"><i>4</i><div><h3>Les pièces débloquent tes envies</h3><p class="mute">Ajoute ce que tu veux t'offrir dans « Envies ».</p></div></div>
  <div class="step"><i>5</i><div><h3>Ton perso évolue avec toi</h3><p class="mute">Salle : il se muscle. Argent : il s'habille mieux.</p></div></div>
  <button type="button" data-close>C'est parti</button>
@@ -390,12 +391,38 @@ function render(){
  $('snd').textContent=snd?'Couper le son':'Activer le son';
 }
 
+/* ---------- difficulté proposée ---------- */
+const LV=[10,25,50];
+const flat=t=>t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[’']/g,' ').replace(/\s+/g,' ').trim();
+const EASY=/\b(appel|envo[iy]|repond|pay(?:e|er|ez)\b|achet|rang|command|verifi|imprim|reserv|post(?:e|er)\b|relanc|confirm|jet(?:er|te)\b|lav(?:e|er)\b|nettoy|arros|ecout|regard|not(?:e|er)\b|rappel|sort(?:ir)?\b|prendre|demand|signal|telecharg|mails?\b|sms|message|rdv|rendez|poubelle|vaisselle|courses|lire|petit|rapid|vite|simple)/g;
+const HARD=/\b(cre[er]|construi|lanc|fini|termin|mont(?:er|age)\b|develop|refai|refon|organis|redig|ecri|prepar|negoci|demenag|revis|apprend|programm|cod(?:e|er)\b|etudi|analys|configur|install|repar|renov|peindre|strateg|sites?\b|dossier|projet|presentation|contrat|declaration|impot|rapport|examen|budget|business|gros(?:se)?\b|grande?\b|complet|entier|dur\b|difficil|tou(?:t|s|te|tes)\b|plusieurs|journee|semaine)/g;
+const words=f=>[...new Set(f.split(/[^a-z0-9]+/).filter(w=>w.length>3&&!/^(pour|avec|dans|faire|mais|plus|cette|mes|les|une|chez|sans|sous|vers|mon|leur|notre)$/.test(w)))];
+function guess(t){
+ const f=flat(t),L=S.meta.learn||{};
+ if(L['='+f]!=null)return L['='+f];
+ const k=words(f).map(w=>L[w]).filter(x=>Array.isArray(x)&&x[1]>1);
+ if(k.length)return Math.round(k.reduce((a,x)=>a+x[0]/x[1],0)/k.length);
+ let mn=0;for(const x of f.matchAll(/(\d+(?:[.,]\d+)?)\s*(h\b|heures?|min|mn|jours?)(\d{1,2}\b)?/g)){const n=parseFloat(x[1].replace(',','.'));mn+=x[2][0]==='h'?n*60+(+x[3]||0):x[2][0]==='j'?n*480:n}
+ if(mn)return mn<=20?0:mn<=90?1:2;
+ const e=(f.match(EASY)||[]).length,h=(f.match(HARD)||[]).length;
+ return h>e?2:e>h?0:1;
+}
+function learn(t,i){
+ if(i===guess(t))return;const L=S.meta.learn=S.meta.learn||{},f=flat(t);L['='+f]=i;
+ for(const w of words(f)){const o=Array.isArray(L[w])?L[w]:[0,0];L[w]=o[1]>=6?[o[0]/2+i,o[1]/2+1]:[o[0]+i,o[1]+1]}
+ const a=Object.keys(L);while(a.length>400)delete L[a.shift()];
+}
+let mine=false;
+function propose(){const v=$('tIn').value.trim();$('lvB').hidden=!v;if(!v){mine=false;return}if(mine)return;const i=guess(v);document.querySelectorAll('[name=d]')[i].checked=true;$('lvT').textContent='Je dirais que c\'est '+(i===0?'facile':i===1?'moyen':'dur')+'. Pas d\'accord ? Change ici :'}
+$('tIn').addEventListener('input',propose);
+document.querySelectorAll('[name=d]').forEach(x=>x.addEventListener('change',()=>{mine=true;$('lvT').textContent='D\'accord, je retiens ton choix.'}));
+
 /* ---------- actions ---------- */
 const val=i=>{const v=$(i).value.trim();$(i).value='';return v};
 const on=(i,f)=>$(i).addEventListener('submit',e=>{e.preventDefault();f()});
 const add=(k,o)=>{const id=uid();S[k][id]={id,created:Date.now(),...o};save()};
-on('tForm',()=>{const v=val('tIn');if(v){add('tasks',{title:v,col:'now',xp:+document.querySelector('[name=d]:checked').value});document.querySelector('[name=d][value="25"]').checked=true}});
-on('lForm',()=>{const v=val('lIn');if(v)add('tasks',{title:v,col:'later',xp:25})});
+on('tForm',()=>{const v=val('tIn');if(!v)return;const i=[...document.querySelectorAll('[name=d]')].findIndex(x=>x.checked),k=mine?i:guess(v);if(mine)learn(v,k);mine=false;$('lvB').hidden=true;add('tasks',{title:v,col:'now',xp:LV[k]})});
+on('lForm',()=>{const v=val('lIn');if(v)add('tasks',{title:v,col:'later',xp:LV[guess(v)]})});
 on('hForm',()=>{const v=val('hIn');if(v)add('quests',{title:v})});
 on('gForm',()=>{const n=Math.round(+$('gN').value);if(!(n>0))return;const v=val('gT');$('gN').value='';if(v)add('goals',{title:v,target:n,progress:0})});
 on('pForm',()=>{const v=val('pIn');if(v)add('paliers',{title:v,done:false})});
@@ -430,7 +457,7 @@ function close_(){const o=document.querySelector('.modal.on');if(!o)return;o.cla
 addEventListener('keydown',e=>{if(e.key==='Escape')close_()});
 $('help').addEventListener('click',()=>open_('mHelp'));$('how').addEventListener('click',()=>open_('mHelp'));
 function openEdit(id){const t=S.tasks[id];if(!t)return;eid=id;$('eT').value=t.title;$('eD').value=String([10,25,50,100].reduce((a,b)=>Math.abs(b-t.xp)<Math.abs(a-t.xp)?b:a,25));$('eU').value=t.due||t.deadline||'';$('eN').value=[t.desc,...(t.subs||[]).map(x=>'- '+x.t)].filter(Boolean).join('\n');$('eM').textContent=t.col==='now'?'Mettre à plus tard':'Passer à aujourd\'hui';open_('mEdit')}
-on('eForm',()=>{const t=S.tasks[eid],v=$('eT').value.trim();if(!t||!v)return;Object.assign(t,{title:v,xp:+$('eD').value,due:$('eU').value,deadline:'',desc:$('eN').value.trim(),subs:[]});save();close_()});
+on('eForm',()=>{const t=S.tasks[eid],v=$('eT').value.trim();if(!t||!v)return;const nx=+$('eD').value;if(nx!==t.xp&&LV.includes(nx))learn(v,LV.indexOf(nx));Object.assign(t,{title:v,xp:nx,due:$('eU').value,deadline:'',desc:$('eN').value.trim(),subs:[]});save();close_()});
 $('eM').addEventListener('click',()=>{const t=S.tasks[eid];if(!t)return;t.col=t.col==='now'?'later':'now';if(t.col==='later')$('laterBox').open=true;save();close_()});
 $('eX').addEventListener('click',()=>{const z=dump();delete S.tasks[eid];save();close_();toast('Supprimé.',z)});
 
